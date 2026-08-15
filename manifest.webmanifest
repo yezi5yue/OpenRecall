@@ -1,0 +1,19 @@
+{
+  "name": "OpenRecall 开源语音陪学",
+  "short_name": "OpenRecall",
+  "description": "音频优先、确定性流程控制的英语单词语音陪学工具。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f1e9",
+  "theme_color": "#10231f",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
+
