@@ -70,6 +70,7 @@
               <span>开始语音学习</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
             </button>
+            <button class="quiet-button" id="pause-session" disabled>立即暂停</button>
             <button class="quiet-button" id="stop-session" disabled>结束并保存</button>
           </div>
         </div>
@@ -80,7 +81,7 @@
               <p class="eyebrow">Voice shortcuts</p>
               <h2 id="command-title">孩子可以直接说</h2>
             </div>
-            <p>语音指令识别失败时，也可轻触同名按钮。</p>
+            <p>网页暂停会立即中断播报；语音指令在系统聆听时立即生效。</p>
           </div>
           <div class="command-grid">
             <button data-command="repeat"><strong>重复</strong><span>重播当前提示</span></button>
@@ -126,7 +127,7 @@
               <label>CSV 内容
                 <textarea id="csv-input" spellcheck="false" rows="9">word,meaning,partOfSpeech,unit,chunks,aliases,note,locale</textarea>
               </label>
-              <p class="field-help">必需列：<code>word</code>、<code>meaning</code>、<code>partOfSpeech</code>。多个分段或别名用 <code>|</code> 分隔。</p>
+              <p class="field-help">必需列：<code>word</code>、<code>meaning</code>；词性可留空。支持逗号 CSV，也支持用 <code>|</code> 分隔的三列表格。</p>
             </fieldset>
 
             <fieldset>

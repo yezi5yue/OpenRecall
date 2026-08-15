@@ -1,4 +1,4 @@
-const REQUIRED_ITEM_FIELDS = ["word", "meaning", "partOfSpeech"];
+const REQUIRED_ITEM_FIELDS = ["word", "meaning"];
 
 export function stableId(value) {
   let hash = 2166136261;
@@ -58,12 +58,26 @@ export function parseCsv(text) {
   return rows.filter((candidate) => candidate.some(Boolean));
 }
 
+function splitPipeRow(value) {
+  const fields = String(value).split("|").map((field) => field.trim());
+  if (!fields[0]) fields.shift();
+  if (!fields.at(-1)) fields.pop();
+  return fields;
+}
+
+function normalizePastedRows(rows) {
+  return rows.map((row) => {
+    if (row.length === 1 && row[0].includes("|")) return splitPipeRow(row[0]);
+    return row;
+  });
+}
+
 export function packFromCsv(text, metadata) {
-  const rows = parseCsv(text);
+  const rows = normalizePastedRows(parseCsv(text));
   if (rows.length < 2) throw new Error("CSV 至少需要表头和一条单词记录。");
 
   const headers = rows[0].map((header) => header.trim());
-  const requiredHeaders = ["word", "meaning", "partOfSpeech"];
+  const requiredHeaders = ["word", "meaning"];
   const missing = requiredHeaders.filter((header) => !headers.includes(header));
   if (missing.length) throw new Error(`缺少必需列：${missing.join(", ")}`);
 
@@ -74,7 +88,7 @@ export function packFromCsv(text, metadata) {
       id: raw.id?.trim() || `${stableId(`${metadata.title}:${word}`)}-${index + 1}`,
       word,
       meaning: raw.meaning.trim(),
-      partOfSpeech: raw.partOfSpeech.trim(),
+      partOfSpeech: raw.partOfSpeech?.trim() || "未标注",
       unit: raw.unit?.trim() || "未分组",
       chunks: splitList(raw.chunks),
       aliases: splitList(raw.aliases),

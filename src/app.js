@@ -11,6 +11,7 @@ const elements = {
   tabs: $$("[data-view-target]"),
   views: $$("[data-view]"),
   start: $("#start-session"),
+  pause: $("#pause-session"),
   stop: $("#stop-session"),
   studentStatus: $("#student-status"),
   studentDetail: $("#student-detail"),
@@ -98,6 +99,8 @@ function renderHistory() {
     </article>`).join("");
 }
 
+class FlowInterrupted extends Error {}
+
 class LearningController {
   constructor() {
     this.speaker = new BrowserSpeaker();
@@ -111,6 +114,7 @@ class LearningController {
     this.forcedCommand = null;
     this.startedAt = null;
     this.wakeLock = null;
+    this.activeRunId = 0;
   }
 
   async start() {
@@ -132,16 +136,39 @@ class LearningController {
     this.running = true;
     this.paused = false;
     this.stopped = false;
+    const runId = ++this.activeRunId;
     this.startedAt ??= new Date().toISOString();
     document.body.classList.add("audio-session");
     elements.start.textContent = "学习进行中";
     elements.start.disabled = true;
+    elements.pause.disabled = false;
     elements.stop.disabled = false;
     await this.requestWakeLock();
 
-    await this.speaker.speak("OpenRecall 语音陪学。", { lang: "zh-CN", rate: 1 });
-    await this.speaker.speak(`今天学习${this.engine.queue.filter((entry) => entry.kind === "new").length}个单词。学习中可以说，重复，慢一点，拼读，不会，暂停或结束。`, { lang: "zh-CN", rate: 1 });
-    await this.run();
+    try {
+      await this.say("OpenRecall 语音陪学。", { lang: "zh-CN", rate: 1 }, runId);
+      await this.say(`今天学习${this.engine.queue.filter((entry) => entry.kind === "new").length}个单词。学习中可以说，重复，慢一点，拼读，不会，暂停或结束。`, { lang: "zh-CN", rate: 1 }, runId);
+      await this.run(runId);
+    } catch (error) {
+      if (error instanceof FlowInterrupted) return;
+      this.running = false;
+      elements.start.disabled = false;
+      elements.pause.disabled = true;
+      elements.stop.disabled = true;
+      setStatus("学习流程暂时无法继续", error.message || "请稍后重试。");
+    }
+  }
+
+  ensureActive(runId) {
+    if (runId !== this.activeRunId || !this.running || this.paused || this.stopped) {
+      throw new FlowInterrupted();
+    }
+  }
+
+  async say(text, options, runId) {
+    this.ensureActive(runId);
+    await this.speaker.speak(text, options);
+    this.ensureActive(runId);
   }
 
   prepareEngine() {
@@ -168,14 +195,15 @@ class LearningController {
     this.saveSession();
   }
 
-  async run() {
+  async run(runId) {
     while (this.running && !this.paused && !this.stopped && !this.engine.completed) {
+      this.ensureActive(runId);
       this.renderProgress();
       const entry = this.engine.currentEntry;
       const item = this.engine.currentItem;
-      if (entry.kind === "new") await this.teach(item);
+      if (entry.kind === "new") await this.teach(item, runId);
       if (!this.running || this.paused || this.stopped) break;
-      await this.recall(item, entry.kind === "retry");
+      await this.recall(item, entry.kind === "retry", runId);
       this.saveSession();
     }
 
@@ -183,58 +211,60 @@ class LearningController {
     else if (this.paused) this.showPaused();
   }
 
-  async teach(item) {
+  async teach(item, runId) {
     setStatus("请先听自然发音", `${item.partOfSpeech} · ${item.meaning}`);
-    await this.speaker.speak(item.word, { lang: item.locale, rate: 0.92 });
-    await this.speaker.speak(item.word, { lang: item.locale, rate: 0.92 });
-    await this.speaker.speak(`${item.partOfSpeech}，${item.meaning}。`, { lang: "zh-CN", rate: 1 });
+    await this.say(item.word, { lang: item.locale, rate: 0.92 }, runId);
+    await this.say(item.word, { lang: item.locale, rate: 0.92 }, runId);
+    await this.say(`${item.partOfSpeech}，${item.meaning}。`, { lang: "zh-CN", rate: 1 }, runId);
     if (item.chunks?.length) {
-      await this.speaker.speak("听分段。", { lang: "zh-CN" });
-      for (const chunk of item.chunks) await this.speaker.speak(chunk, { lang: item.locale, rate: 0.78 });
-      await this.speaker.speak(item.word, { lang: item.locale, rate: 0.9 });
+      await this.say("听分段。", { lang: "zh-CN" }, runId);
+      for (const chunk of item.chunks) await this.say(chunk, { lang: item.locale, rate: 0.78 }, runId);
+      await this.say(item.word, { lang: item.locale, rate: 0.9 }, runId);
     }
-    await this.speaker.speak("请跟我读。", { lang: "zh-CN" });
+    await this.say("请跟我读。", { lang: "zh-CN" }, runId);
     setStatus("轮到你跟读", "说完后系统会自动继续。", { listening: true });
     const result = await this.listen();
     const command = this.commandFrom(result);
     if (command) {
-      const outcome = await this.handleCommand(command, item, "follow");
-      if (outcome === "retry-stage" && this.running) return this.teach(item);
+      const outcome = await this.handleCommand(command, item, "follow", runId);
+      if (outcome === "retry-stage" && this.running) return this.teach(item, runId);
       return;
     }
+    this.ensureActive(runId);
     this.engine.markFollowed({ heard: Boolean(result.transcript) });
     if (result.transcript) {
       setStatus("已经听到你的跟读", `识别结果：${result.transcript}`);
-      await this.speaker.speak("听到了。", { lang: "zh-CN", rate: 1.05 });
+      await this.say("听到了。", { lang: "zh-CN", rate: 1.05 }, runId);
     } else {
-      await this.speaker.speak("这次没有听清，不记错。我们继续。", { lang: "zh-CN", rate: 1 });
+      await this.say("这次没有听清，不记错。我们继续。", { lang: "zh-CN", rate: 1 }, runId);
     }
   }
 
-  async recall(item, isRetry) {
+  async recall(item, isRetry, runId) {
     let emptyAttempts = 0;
     while (this.running && !this.paused && !this.stopped) {
       const prefix = isRetry ? "再来一次。" : "现在请回忆。";
       const prompt = `${prefix}${item.meaning}，英文怎么说？`;
       setStatus("请回忆英文单词", `${item.partOfSpeech} · ${item.meaning}`, { listening: false });
-      await this.speaker.speak(prompt, { lang: "zh-CN", rate: 1 });
+      await this.say(prompt, { lang: "zh-CN", rate: 1 }, runId);
       setStatus("正在听你的回答", "可以说“不知道”“重复”或“拼读”。", { listening: true });
       const result = await this.listen();
       const command = this.commandFrom(result);
       if (command) {
-        const outcome = await this.handleCommand(command, item, "recall");
+        const outcome = await this.handleCommand(command, item, "recall", runId);
         if (outcome === "ask-again") continue;
         return;
       }
+      this.ensureActive(runId);
 
       if (!result.transcript) {
         emptyAttempts += 1;
         if (emptyAttempts < 2) {
-          await this.speaker.speak("我没有听清，请再说一次。", { lang: "zh-CN" });
+          await this.say("我没有听清，请再说一次。", { lang: "zh-CN" }, runId);
           continue;
         }
         this.engine.completeCurrent({ correct: false, recognitionFailure: true });
-        await this.correct(item, "连续两次没有听清。这次不作为知识错误，但会稍后再练。");
+        await this.correct(item, "连续两次没有听清。这次不作为知识错误，但会稍后再练。", runId);
         return;
       }
 
@@ -242,25 +272,25 @@ class LearningController {
       const evaluation = evaluateAnswer(item, result.transcript);
       if (evaluation.correct) {
         this.engine.completeCurrent({ correct: true });
-        await this.speaker.speak("对。", { lang: "zh-CN", rate: 1 });
-        await this.speaker.speak(item.word, { lang: item.locale, rate: 0.94 });
+        await this.say("对。", { lang: "zh-CN", rate: 1 }, runId);
+        await this.say(item.word, { lang: item.locale, rate: 0.94 }, runId);
       } else {
         this.engine.completeCurrent({ correct: false });
-        await this.correct(item, "还不对。");
+        await this.correct(item, "还不对。", runId);
       }
       return;
     }
   }
 
-  async correct(item, lead) {
-    await this.speaker.speak(lead, { lang: "zh-CN" });
-    await this.speaker.speak("正确答案是。", { lang: "zh-CN" });
-    await this.speaker.speak(item.word, { lang: item.locale, rate: 0.88 });
-    await this.speaker.speak("请跟我读。", { lang: "zh-CN" });
-    await this.speaker.speak(item.word, { lang: item.locale, rate: 0.88 });
+  async correct(item, lead, runId) {
+    await this.say(lead, { lang: "zh-CN" }, runId);
+    await this.say("正确答案是。", { lang: "zh-CN" }, runId);
+    await this.say(item.word, { lang: item.locale, rate: 0.88 }, runId);
+    await this.say("请跟我读。", { lang: "zh-CN" }, runId);
+    await this.say(item.word, { lang: item.locale, rate: 0.88 }, runId);
   }
 
-  async handleCommand(command, item, stage) {
+  async handleCommand(command, item, stage, runId) {
     if (command === "pause") {
       this.pause();
       return "halt";
@@ -270,31 +300,31 @@ class LearningController {
       return "halt";
     }
     if (command === "repeat") {
-      await this.speaker.speak(stage === "follow" ? item.word : `${item.meaning}，英文怎么说？`, {
+      await this.say(stage === "follow" ? item.word : `${item.meaning}，英文怎么说？`, {
         lang: stage === "follow" ? item.locale : "zh-CN",
         rate: 0.92
-      });
+      }, runId);
       return stage === "follow" ? "retry-stage" : "ask-again";
     }
     if (command === "meaning") {
-      await this.speaker.speak(`${item.partOfSpeech}，${item.meaning}。`, { lang: "zh-CN" });
+      await this.say(`${item.partOfSpeech}，${item.meaning}。`, { lang: "zh-CN" }, runId);
       return stage === "follow" ? "retry-stage" : "ask-again";
     }
     if (command === "slower") {
-      await this.speaker.speak(item.word, { lang: item.locale, rate: 0.62 });
+      await this.say(item.word, { lang: item.locale, rate: 0.62 }, runId);
       if (stage === "recall") {
         this.engine.completeCurrent({ correct: false, assisted: true });
-        await this.speaker.speak("稍后我会再问一次。", { lang: "zh-CN" });
+        await this.say("稍后我会再问一次。", { lang: "zh-CN" }, runId);
         return "advance";
       }
       return "retry-stage";
     }
     if (command === "spell") {
-      await this.speaker.speak("拼写是。", { lang: "zh-CN" });
-      await this.speaker.speak(toSpelling(item.word), { lang: item.locale, rate: 0.72 });
+      await this.say("拼写是。", { lang: "zh-CN" }, runId);
+      await this.say(toSpelling(item.word), { lang: item.locale, rate: 0.72 }, runId);
       if (stage === "recall") {
         this.engine.completeCurrent({ correct: false, assisted: true });
-        await this.speaker.speak("稍后我会再问一次。", { lang: "zh-CN" });
+        await this.say("稍后我会再问一次。", { lang: "zh-CN" }, runId);
         return "advance";
       }
       return "retry-stage";
@@ -302,7 +332,7 @@ class LearningController {
     if (command === "unknown" || command === "next") {
       if (stage === "recall") {
         this.engine.completeCurrent({ correct: false, assisted: true });
-        await this.correct(item, command === "unknown" ? "没关系，我们一起学。" : "先跳过，稍后再练。");
+        await this.correct(item, command === "unknown" ? "没关系，我们一起学。" : "先跳过，稍后再练。", runId);
         return "advance";
       }
       return "retry-stage";
@@ -339,6 +369,7 @@ class LearningController {
 
   pause() {
     if (!this.running) return;
+    this.activeRunId += 1;
     this.paused = true;
     this.running = false;
     this.speaker.cancel();
@@ -352,10 +383,12 @@ class LearningController {
     setStatus("学习已暂停", "进度已经保存，点击继续学习即可恢复。");
     elements.start.textContent = "继续学习";
     elements.start.disabled = false;
+    elements.pause.disabled = true;
     elements.stop.disabled = false;
   }
 
   async stop() {
+    this.activeRunId += 1;
     this.stopped = true;
     this.running = false;
     this.paused = false;
@@ -366,6 +399,7 @@ class LearningController {
     setStatus("本次学习已结束", "进度已经保存，下次可以继续。 ");
     elements.start.textContent = "继续学习";
     elements.start.disabled = false;
+    elements.pause.disabled = true;
     elements.stop.disabled = true;
     await this.releaseWakeLock();
   }
@@ -394,6 +428,7 @@ class LearningController {
     store.clearSession();
     elements.start.textContent = "开始下一次学习";
     elements.start.disabled = false;
+    elements.pause.disabled = true;
     elements.stop.disabled = true;
     this.renderProgress();
     renderHistory();
@@ -439,6 +474,7 @@ const controller = new LearningController();
 
 elements.tabs.forEach((tab) => tab.addEventListener("click", () => switchView(tab.dataset.viewTarget)));
 elements.start.addEventListener("click", () => controller.start());
+elements.pause.addEventListener("click", () => controller.requestCommand("pause"));
 elements.stop.addEventListener("click", () => controller.requestCommand("stop"));
 elements.commandButtons.forEach((button) => button.addEventListener("click", () => controller.requestCommand(button.dataset.command)));
 

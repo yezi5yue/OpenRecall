@@ -1,6 +1,6 @@
 {
   "name": "openrecall",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Audio-first, deterministic English vocabulary practice for independent learners.",

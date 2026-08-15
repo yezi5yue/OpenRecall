@@ -41,7 +41,8 @@ apple,苹果,名词,Unit 1,ap|ple,,,en-US
 beautiful,美丽的,形容词,Unit 2,beau|ti|ful,,,en-US
 ```
 
-- `word`、`meaning`、`partOfSpeech` 为必填列。
+- `word`、`meaning` 为必填列；`partOfSpeech` 可留空，系统会显示“未标注”。
+- 直接粘贴时也兼容 `word | meaning | partOfSpeech` 三列格式，并允许表头仍使用逗号。
 - `chunks` 使用 `|` 分隔自然拼读块；不填写时会按字母逐个拼读。
 - `aliases` 使用 `|` 分隔可接受答案。
 - 导入前还必须填写来源名称、发布方和版本/学期，便于家庭自行追溯。

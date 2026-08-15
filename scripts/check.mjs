@@ -27,7 +27,7 @@ for (const file of required.filter((path) => path.endsWith(".js") || path.endsWi
 }
 
 const html = readFileSync("index.html", "utf8");
-for (const id of ["start-session", "pack-form", "csv-input", "history-list"]) {
+for (const id of ["start-session", "pause-session", "pack-form", "csv-input", "history-list"]) {
   if (!html.includes(`id="${id}"`)) throw new Error(`index.html is missing #${id}`);
 }
 

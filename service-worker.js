@@ -1,4 +1,4 @@
-const CACHE = "openrecall-v0.1.0";
+const CACHE = "openrecall-v0.1.1";
 const ASSETS = [
   "./",
   "./index.html",
