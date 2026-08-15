@@ -33,6 +33,15 @@ for (const id of ["start-session", "pause-session", "pack-form", "csv-input", "h
 
 const manifest = JSON.parse(readFileSync("manifest.webmanifest", "utf8"));
 if (manifest.name !== "OpenRecall 开源语音陪学") throw new Error("Unexpected manifest name");
+
+const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
+const serviceWorker = readFileSync("service-worker.js", "utf8");
+const versionTag = `v=${packageJson.version}`;
+if (!html.includes(versionTag)) throw new Error("index.html asset version does not match package.json");
+if (!serviceWorker.includes(`openrecall-v${packageJson.version}`)) {
+  throw new Error("service-worker cache version does not match package.json");
+}
+if (!serviceWorker.includes(versionTag)) throw new Error("service-worker assets are missing the current version tag");
 validatePack(samplePack);
 
 console.log(`Static checks passed (${required.length} required files, valid sample pack).`);

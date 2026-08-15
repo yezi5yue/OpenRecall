@@ -1,8 +1,8 @@
-import { packFromCsv, toSpelling, validatePack } from "./content.js";
-import { detectCommand, evaluateAnswer, SessionEngine } from "./engine.js";
-import { samplePack } from "./sample-pack.js";
-import { BrowserRecognizer, BrowserSpeaker } from "./speech.js";
-import { store } from "./storage.js";
+import { packFromCsv, toSpelling, validatePack } from "./content.js?v=0.1.2";
+import { detectCommand, evaluateAnswer, SessionEngine } from "./engine.js?v=0.1.2";
+import { samplePack } from "./sample-pack.js?v=0.1.2";
+import { BrowserRecognizer, BrowserSpeaker } from "./speech.js?v=0.1.2";
+import { store } from "./storage.js?v=0.1.2";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -530,7 +530,11 @@ elements.clearData.addEventListener("click", () => {
   renderHistory();
 });
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("./service-worker.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./service-worker.js")
+    .then((registration) => registration.update())
+    .catch(() => {});
+}
 
 renderPack();
 renderHistory();
