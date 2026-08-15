@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { packFromCsv, parseCsv, splitList, toSpelling, validatePack } from "../src/content.js";
+import { packFromCsv, parseCsv, splitList, validatePack } from "../src/content.js";
+import { toSpelling } from "../src/notation.js";
 import { samplePack } from "../src/sample-pack.js";
 
 test("parseCsv supports quoted commas and escaped quotes", () => {

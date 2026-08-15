@@ -18,6 +18,8 @@ test("normalizeAnswer is case-insensitive but otherwise strict", () => {
 
 test("voice commands only match complete phrases", () => {
   assert.equal(detectCommand("再说一遍。"), "repeat");
+  assert.equal(detectCommand("Pause."), "pause");
+  assert.equal(detectCommand("I don't know"), "unknown");
   assert.equal(detectCommand("我不知道"), null);
   assert.equal(detectCommand("不知道"), "unknown");
 });
@@ -26,6 +28,13 @@ test("evaluateAnswer accepts declared aliases", () => {
   assert.equal(evaluateAnswer(items[0], "Alpha").correct, true);
   assert.equal(evaluateAnswer(items[0], "alpha word").correct, true);
   assert.equal(evaluateAnswer(items[0], "alpha words").correct, false);
+});
+
+test("evaluateAnswer expands dictionary notation and checks all recognition alternatives", () => {
+  const phrase = { id: "phrase", word: "run low (on sth)", aliases: [] };
+  assert.equal(evaluateAnswer(phrase, "run low on something").correct, true);
+  assert.equal(evaluateAnswer(phrase, "run low").correct, true);
+  assert.equal(evaluateAnswer(phrase, ["wrong result", "run low on something"]).correct, true);
 });
 
 test("incorrect answer is retried after the configured gap", () => {

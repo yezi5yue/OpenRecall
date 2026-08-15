@@ -1,6 +1,7 @@
 const KEYS = {
   pack: "openrecall.pack.v1",
-  settings: "openrecall.settings.v1",
+  settings: "openrecall.settings.v2",
+  legacySettings: "openrecall.settings.v1",
   session: "openrecall.session.v1",
   history: "openrecall.history.v1",
   progress: "openrecall.progress.v1"
@@ -28,7 +29,7 @@ export const store = {
   getSettings: () => read(KEYS.settings, {
     dailyCount: 5,
     retryGap: 3,
-    recognitionLocale: "zh-CN",
+    recognitionLocale: "auto",
     voiceLocale: "en-US"
   }),
   setSettings(settings) {

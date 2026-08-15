@@ -11,6 +11,7 @@ const required = [
   "src/app.js",
   "src/content.js",
   "src/engine.js",
+  "src/notation.js",
   "src/speech.js",
   "src/storage.js",
   "src/styles.css",

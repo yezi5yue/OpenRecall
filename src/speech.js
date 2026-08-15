@@ -41,8 +41,7 @@ export class BrowserSpeaker {
 }
 
 export class BrowserRecognizer {
-  constructor() {
-    const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
+  constructor(Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition) {
     this.Recognition = Recognition;
     this.active = null;
     this.activeResolve = null;
@@ -58,13 +57,15 @@ export class BrowserRecognizer {
     } catch {
       // The recognition service may already be stopped.
     }
-    this.activeResolve?.({ transcript: "", confidence: 0, aborted: true });
+    this.activeResolve?.({ transcript: "", confidence: null, alternatives: [], aborted: true });
     this.active = null;
     this.activeResolve = null;
   }
 
-  listen({ lang = "zh-CN", timeoutMs = 9000 } = {}) {
-    if (!this.supported) return Promise.resolve({ transcript: "", confidence: 0, unsupported: true });
+  listen({ lang = "en-US", timeoutMs = 11000, phrases = [] } = {}) {
+    if (!this.supported) {
+      return Promise.resolve({ transcript: "", confidence: null, alternatives: [], unsupported: true });
+    }
     this.abort();
     return new Promise((resolve) => {
       const recognition = new this.Recognition();
@@ -82,24 +83,43 @@ export class BrowserRecognizer {
       recognition.lang = lang;
       recognition.continuous = false;
       recognition.interimResults = false;
-      recognition.maxAlternatives = 3;
+      recognition.maxAlternatives = 5;
+      const Phrase = globalThis.SpeechRecognitionPhrase;
+      if (Phrase && "phrases" in recognition && phrases.length) {
+        try {
+          recognition.phrases = [...new Set(phrases)]
+            .slice(0, 24)
+            .map((phrase) => new Phrase(phrase, 6));
+        } catch {
+          // Contextual bias is experimental and must not block recognition.
+        }
+      }
       recognition.onresult = (event) => {
-        const alternative = event.results?.[0]?.[0];
+        const alternatives = [...(event.results?.[0] ?? [])]
+          .map((alternative) => ({
+            transcript: alternative?.transcript?.trim() ?? "",
+            confidence: Number.isFinite(alternative?.confidence) && alternative.confidence > 0
+              ? alternative.confidence
+              : null
+          }))
+          .filter((alternative) => alternative.transcript);
+        const best = alternatives[0];
         finish({
-          transcript: alternative?.transcript?.trim() ?? "",
-          confidence: Number.isFinite(alternative?.confidence) ? alternative.confidence : 0.7
+          transcript: best?.transcript ?? "",
+          confidence: best?.confidence ?? null,
+          alternatives
         });
       };
-      recognition.onerror = (event) => finish({ transcript: "", confidence: 0, error: event.error });
-      recognition.onend = () => finish({ transcript: "", confidence: 0 });
+      recognition.onerror = (event) => finish({ transcript: "", confidence: null, alternatives: [], error: event.error });
+      recognition.onend = () => finish({ transcript: "", confidence: null, alternatives: [] });
       const timer = setTimeout(() => {
         try { recognition.stop(); } catch { /* no-op */ }
-        finish({ transcript: "", confidence: 0, timeout: true });
+        finish({ transcript: "", confidence: null, alternatives: [], timeout: true });
       }, timeoutMs);
       try {
         recognition.start();
       } catch (error) {
-        finish({ transcript: "", confidence: 0, error: error.message });
+        finish({ transcript: "", confidence: null, alternatives: [], error: error.message });
       }
     });
   }

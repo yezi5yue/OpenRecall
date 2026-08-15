@@ -134,7 +134,3 @@ export function validatePack(pack) {
   return structuredClone(pack);
 }
 
-export function toSpelling(word) {
-  return [...word.replace(/[^a-z]/gi, "")].join("，");
-}
-

@@ -1,18 +1,20 @@
+import { expandSpeechNotation, speechForms } from "./notation.js?v=0.1.3";
+
 const COMMANDS = new Map([
-  ["start", ["开始", "开始学习"]],
-  ["continue", ["继续", "继续学习"]],
-  ["repeat", ["重复", "再说一遍", "再读一遍"]],
-  ["slower", ["慢一点", "读慢一点"]],
-  ["spell", ["拼读", "怎么拼", "拼写"]],
-  ["meaning", ["什么意思", "解释", "释义"]],
-  ["unknown", ["不会", "不知道", "我不会"]],
-  ["next", ["下一个", "跳过"]],
-  ["pause", ["暂停", "等一下"]],
-  ["stop", ["结束", "停止", "退出"]]
+  ["start", ["开始", "开始学习", "start"]],
+  ["continue", ["继续", "继续学习", "continue"]],
+  ["repeat", ["重复", "再说一遍", "再读一遍", "repeat", "say it again"]],
+  ["slower", ["慢一点", "读慢一点", "slower", "slow down"]],
+  ["spell", ["拼读", "怎么拼", "拼写", "spell", "spelling"]],
+  ["meaning", ["什么意思", "解释", "释义", "meaning"]],
+  ["unknown", ["不会", "不知道", "我不会", "I don't know"]],
+  ["next", ["下一个", "跳过", "next", "skip"]],
+  ["pause", ["暂停", "等一下", "pause"]],
+  ["stop", ["结束", "停止", "退出", "stop", "finish"]]
 ]);
 
 export function normalizeAnswer(value) {
-  return String(value ?? "")
+  return expandSpeechNotation(value)
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[’']/g, "'")
@@ -25,19 +27,24 @@ export function detectCommand(value) {
   const normalized = String(value ?? "")
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[，。！？,.!?\s]/g, "");
+    .replace(/[，。！？,.!?\s'’"-]/g, "");
   for (const [command, phrases] of COMMANDS) {
-    if (phrases.some((phrase) => normalized === phrase.replace(/\s/g, ""))) return command;
+    if (phrases.some((phrase) => normalized === phrase.toLowerCase().replace(/[\s'’"-]/g, ""))) return command;
   }
   return null;
 }
 
 export function evaluateAnswer(item, transcript) {
-  const answer = normalizeAnswer(transcript);
-  const candidates = [item.word, ...(item.aliases ?? [])].map(normalizeAnswer);
+  const transcripts = Array.isArray(transcript) ? transcript : [transcript];
+  const answers = transcripts.map(normalizeAnswer).filter(Boolean);
+  const candidates = [item.word, ...(item.aliases ?? [])]
+    .flatMap(speechForms)
+    .map(normalizeAnswer);
+  const matched = answers.find((answer) => candidates.includes(answer));
   return {
-    correct: Boolean(answer) && candidates.includes(answer),
-    normalizedAnswer: answer,
+    correct: Boolean(matched),
+    normalizedAnswer: matched ?? answers[0] ?? "",
+    recognizedAnswers: answers,
     expected: candidates
   };
 }

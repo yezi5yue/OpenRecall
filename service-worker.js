@@ -1,16 +1,17 @@
-const CACHE = "openrecall-v0.1.2";
+const CACHE = "openrecall-v0.1.3";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icon.svg",
-  "./src/styles.css?v=0.1.2",
-  "./src/app.js?v=0.1.2",
-  "./src/content.js?v=0.1.2",
-  "./src/engine.js?v=0.1.2",
-  "./src/sample-pack.js?v=0.1.2",
-  "./src/speech.js?v=0.1.2",
-  "./src/storage.js?v=0.1.2"
+  "./src/styles.css?v=0.1.3",
+  "./src/app.js?v=0.1.3",
+  "./src/content.js?v=0.1.3",
+  "./src/engine.js?v=0.1.3",
+  "./src/notation.js?v=0.1.3",
+  "./src/sample-pack.js?v=0.1.3",
+  "./src/speech.js?v=0.1.3",
+  "./src/storage.js?v=0.1.3"
 ];
 
 self.addEventListener("install", (event) => {

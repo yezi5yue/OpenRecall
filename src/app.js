@@ -1,8 +1,9 @@
-import { packFromCsv, toSpelling, validatePack } from "./content.js?v=0.1.2";
-import { detectCommand, evaluateAnswer, SessionEngine } from "./engine.js?v=0.1.2";
-import { samplePack } from "./sample-pack.js?v=0.1.2";
-import { BrowserRecognizer, BrowserSpeaker } from "./speech.js?v=0.1.2";
-import { store } from "./storage.js?v=0.1.2";
+import { packFromCsv, validatePack } from "./content.js?v=0.1.3";
+import { detectCommand, evaluateAnswer, SessionEngine } from "./engine.js?v=0.1.3";
+import { expandSpeechNotation, speechForms, toSpelling } from "./notation.js?v=0.1.3";
+import { samplePack } from "./sample-pack.js?v=0.1.3";
+import { BrowserRecognizer, BrowserSpeaker } from "./speech.js?v=0.1.3";
+import { store } from "./storage.js?v=0.1.3";
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -171,6 +172,25 @@ class LearningController {
     this.ensureActive(runId);
   }
 
+  spokenWord(item) {
+    return speechForms(item.word)[0] ?? item.word;
+  }
+
+  recognizedTranscripts(result) {
+    const alternatives = result.alternatives?.map((alternative) => alternative.transcript) ?? [];
+    return [...new Set([result.transcript, ...alternatives].filter(Boolean))];
+  }
+
+  recognitionConfidence(result) {
+    const values = [result.confidence, ...(result.alternatives?.map((alternative) => alternative.confidence) ?? [])]
+      .filter((value) => Number.isFinite(value));
+    return values.length ? Math.max(...values) : null;
+  }
+
+  recognitionPhrases(item) {
+    return [item.word, ...(item.aliases ?? [])].flatMap(speechForms);
+  }
+
   prepareEngine() {
     const stored = store.getSession();
     if (stored?.packId === this.pack.id && stored.itemIds?.length && !stored.completed) {
@@ -212,18 +232,21 @@ class LearningController {
   }
 
   async teach(item, runId) {
+    const spokenWord = this.spokenWord(item);
     setStatus("请先听自然发音", `${item.partOfSpeech} · ${item.meaning}`);
-    await this.say(item.word, { lang: item.locale, rate: 0.92 }, runId);
-    await this.say(item.word, { lang: item.locale, rate: 0.92 }, runId);
+    await this.say(spokenWord, { lang: item.locale, rate: 0.92 }, runId);
+    await this.say(spokenWord, { lang: item.locale, rate: 0.92 }, runId);
     await this.say(`${item.partOfSpeech}，${item.meaning}。`, { lang: "zh-CN", rate: 1 }, runId);
     if (item.chunks?.length) {
       await this.say("听分段。", { lang: "zh-CN" }, runId);
-      for (const chunk of item.chunks) await this.say(chunk, { lang: item.locale, rate: 0.78 }, runId);
-      await this.say(item.word, { lang: item.locale, rate: 0.9 }, runId);
+      for (const chunk of item.chunks) {
+        await this.say(expandSpeechNotation(chunk), { lang: item.locale, rate: 0.78 }, runId);
+      }
+      await this.say(spokenWord, { lang: item.locale, rate: 0.9 }, runId);
     }
     await this.say("请跟我读。", { lang: "zh-CN" }, runId);
     setStatus("轮到你跟读", "说完后系统会自动继续。", { listening: true });
-    const result = await this.listen();
+    const result = await this.listen(item);
     const command = this.commandFrom(result);
     if (command) {
       const outcome = await this.handleCommand(command, item, "follow", runId);
@@ -248,7 +271,7 @@ class LearningController {
       setStatus("请回忆英文单词", `${item.partOfSpeech} · ${item.meaning}`, { listening: false });
       await this.say(prompt, { lang: "zh-CN", rate: 1 }, runId);
       setStatus("正在听你的回答", "可以说“不知道”“重复”或“拼读”。", { listening: true });
-      const result = await this.listen();
+      const result = await this.listen(item);
       const command = this.commandFrom(result);
       if (command) {
         const outcome = await this.handleCommand(command, item, "recall", runId);
@@ -269,11 +292,15 @@ class LearningController {
       }
 
       setStatus("已经收到回答", `识别结果：${result.transcript}`);
-      const evaluation = evaluateAnswer(item, result.transcript);
+      const evaluation = evaluateAnswer(item, this.recognizedTranscripts(result));
+      const recognitionConfidence = this.recognitionConfidence(result);
       if (evaluation.correct) {
         this.engine.completeCurrent({ correct: true });
         await this.say("对。", { lang: "zh-CN", rate: 1 }, runId);
-        await this.say(item.word, { lang: item.locale, rate: 0.94 }, runId);
+        await this.say(this.spokenWord(item), { lang: item.locale, rate: 0.94 }, runId);
+      } else if (recognitionConfidence !== null && recognitionConfidence < 0.35) {
+        this.engine.completeCurrent({ correct: false, recognitionFailure: true });
+        await this.say("我可能没有听清。这次不记错，稍后再试。", { lang: "zh-CN" }, runId);
       } else {
         this.engine.completeCurrent({ correct: false });
         await this.correct(item, "还不对。", runId);
@@ -285,9 +312,9 @@ class LearningController {
   async correct(item, lead, runId) {
     await this.say(lead, { lang: "zh-CN" }, runId);
     await this.say("正确答案是。", { lang: "zh-CN" }, runId);
-    await this.say(item.word, { lang: item.locale, rate: 0.88 }, runId);
+    await this.say(this.spokenWord(item), { lang: item.locale, rate: 0.88 }, runId);
     await this.say("请跟我读。", { lang: "zh-CN" }, runId);
-    await this.say(item.word, { lang: item.locale, rate: 0.88 }, runId);
+    await this.say(this.spokenWord(item), { lang: item.locale, rate: 0.88 }, runId);
   }
 
   async handleCommand(command, item, stage, runId) {
@@ -300,7 +327,7 @@ class LearningController {
       return "halt";
     }
     if (command === "repeat") {
-      await this.say(stage === "follow" ? item.word : `${item.meaning}，英文怎么说？`, {
+      await this.say(stage === "follow" ? this.spokenWord(item) : `${item.meaning}，英文怎么说？`, {
         lang: stage === "follow" ? item.locale : "zh-CN",
         rate: 0.92
       }, runId);
@@ -311,7 +338,7 @@ class LearningController {
       return stage === "follow" ? "retry-stage" : "ask-again";
     }
     if (command === "slower") {
-      await this.say(item.word, { lang: item.locale, rate: 0.62 }, runId);
+      await this.say(this.spokenWord(item), { lang: item.locale, rate: 0.62 }, runId);
       if (stage === "recall") {
         this.engine.completeCurrent({ correct: false, assisted: true });
         await this.say("稍后我会再问一次。", { lang: "zh-CN" }, runId);
@@ -346,11 +373,23 @@ class LearningController {
       this.forcedCommand = null;
       return command;
     }
-    return detectCommand(result.transcript);
+    for (const transcript of this.recognizedTranscripts(result)) {
+      const command = detectCommand(transcript);
+      if (command) return command;
+    }
+    return null;
   }
 
-  listen() {
-    return this.recognizer.listen({ lang: this.settings.recognitionLocale, timeoutMs: 9000 });
+  listen(item) {
+    const configuredLocale = this.settings.recognitionLocale;
+    const lang = configuredLocale === "auto"
+      ? item.locale || this.settings.voiceLocale || "en-US"
+      : configuredLocale;
+    return this.recognizer.listen({
+      lang,
+      timeoutMs: 11000,
+      phrases: this.recognitionPhrases(item)
+    });
   }
 
   requestCommand(command) {
